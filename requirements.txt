@@ -1,0 +1,12 @@
+# Recorded Colab runtime: torch 2.14.1+cu130, torch-geometric 2.8.1.
+# Install torch appropriate for the target CPU/CUDA platform.
+torch
+torch-geometric==2.8.1
+numpy
+pandas
+scipy
+scikit-learn
+matplotlib
+networkx
+mat73
+requests

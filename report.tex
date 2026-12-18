@@ -1,0 +1,358 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=.72in,top=.62in,bottom=.66in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,caption,microtype,hyperref,fancyhdr,xcolor,placeins}
+\IfFileExists{newtxtext.sty}{\usepackage{newtxtext,newtxmath}}{\usepackage{txfonts}}
+\hypersetup{colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!50!black}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{6pt}
+\setlength{\belowdisplayskip}{6pt}
+\renewcommand{\topfraction}{.95}\renewcommand{\bottomfraction}{.9}\renewcommand{\textfraction}{.05}\renewcommand{\floatpagefraction}{.92}
+\setcounter{topnumber}{5}\setcounter{bottomnumber}{5}\setcounter{totalnumber}{10}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\pagestyle{fancy}\fancyhf{}\fancyfoot[L]{\small ENM 5310 \enspace|\enspace Final Project}\fancyfoot[R]{\small\thepage}\renewcommand{\headrulewidth}{0pt}
+\newcommand{\fig}[3]{\begin{figure}[!htbp]\centering\includegraphics[width=#1\linewidth]{figures/#2}\caption{#3}\end{figure}}
+\newcommand{\e}[2]{#1\times10^{#2}}
+\newcommand{\m}[3]{(#1\pm#2)\times10^{#3}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries Learning AC Power Flow with Graph Neural Networks:\par}\vspace{4pt}
+{\Large\bfseries Sample Efficiency and Generalization under Varying Grid Loading Conditions\par}\vspace{9pt}
+{\large Tetyana Ryabtseva}\\ University of Pennsylvania\\ ENM 5310 -- Data-driven Modeling and Probabilistic Scientific Computing\\ December 17, 2026
+\end{center}
+\section*{Abstract}
+This project studies whether graph neural networks (GNNs) benefit from the structure of an electricity transmission network when learning the AC power-flow solution. I compare three message-passing architectures (GCN, GINE and TransformerConv) with ridge regression and a multilayer perceptron (MLP) on the 39-bus PowerGraph dataset. I vary the number of training scenarios and test generalization to high loading. With a fixed training-step budget and three random seeds, the MLP has lower test error than all three GNNs at each training size and under high loading. TransformerConv performs well relative to the other GNNs on ordinary conditions, but GCN performs better on high loading. Ridge regression fits the original test set unusually well (standardized MSE $\e{6.56}{-12}$ at full training size), but its error increases to $\e{3.04}{-3}$ on one alternative partition. Almost all of that increase comes from 82 scenarios above the maximum training load. Input ablations, a depth experiment, and an independent power-flow solver help explain these findings. The demand profiles vary almost entirely along one direction, the provided dispatch and voltage setpoints are highly informative, and some generator-power labels disagree with the physical state under the published input convention. Thus, low error against the dataset does not by itself establish accuracy for new grid conditions. The results highlight the importance of testing both the architectural assumptions and the data used to evaluate them.
+
+\section{Introduction}
+Power-flow calculations determine steady-state voltages and injections in an electricity grid. When many scenarios must be evaluated, a learned approximation may be useful alongside a numerical solver. Since a grid is already a graph, I ask whether passing information between connected buses helps a model learn the solution.
+
+PowerFlowNet \cite{powerflownet} uses graph message passing for AC power-flow approximation, while PowerGraph \cite{powergraph} provides simulated grid data and a common benchmark for graph models. SafePowerGraph \cite{safe} emphasizes robustness and physical evaluation beyond average prediction error. These studies motivate the two questions I investigate:
+\begin{enumerate}\setlength{\itemsep}{1pt}
+\item \textbf{Sample efficiency:} Does a GNN predict the unknown power-flow quantities more accurately than non-graph baselines when only 5\%, 25\% or 100\% of the training pool is available?
+\item \textbf{Generalization:} Does graph attention reduce prediction error under loads higher than those used for training?
+\end{enumerate}
+I expected graph models to benefit from shared local structure, especially with limited data, and attention to help under changing conditions. The focus is understanding graph architectures (the course's symmetry, geometry and graphs topic), with connections to Lectures 13 and 16--17 on training and attention. Simple baselines help establish whether a neural architecture is needed \cite{weak}.
+
+\section{Mathematical formulation and models}
+\subsection{AC power flow}
+Let $\mathcal G=(\mathcal V,\mathcal E)$ be the grid, with $N$ buses and a complex bus admittance matrix $Y\in\mathbb C^{N\times N}$. A bus voltage is $v_i=V_i e^{\mathrm j\phi_i}$, where $V_i$ is its magnitude and $\phi_i$ is its angle. The net complex power injection at the bus is
+\begin{equation}\label{eq:power}
+ S_i=P_i+\mathrm jQ_i=v_i\overline{\sum_{j=1}^{N} Y_{ij}v_j}.
+\end{equation}
+Here $P_i$ and $Q_i$ represent active and reactive power. With $Y_{ij}=G_{ij}+\mathrm jB_{ij}$, the individual equations are
+\begin{align}
+P_i &=\sum_j V_iV_j\big[G_{ij}\cos(\phi_i-\phi_j)+B_{ij}\sin(\phi_i-\phi_j)\big],\\
+Q_i &=\sum_j V_iV_j\big[G_{ij}\sin(\phi_i-\phi_j)-B_{ij}\cos(\phi_i-\phi_j)\big].
+\end{align}
+These equations use per-unit power and angles in radians; I use a 100 MVA base to convert to MW and MVAr, and convert the dataset's angles from degrees when calculating power.
+
+There are three types of buses. At a PQ bus, active and reactive injections are specified; at a PV bus, active injection and voltage magnitude are specified; the slack bus fixes both voltage magnitude and reference angle and balances the remaining system injection. The nonlinear equations couple these buses: a change in demand at one bus can change voltages elsewhere in the grid.
+
+For scenario $s$, the input $X_s$ contains the available operating conditions and bus types. The target $U_s\in\mathbb R^{N\times4}$ contains the released power and voltage quantities, and the binary mask $M$ identifies the two unknown quantities at each bus. In this dataset the unknown powers are recorded as generator outputs rather than net bus injections. I train a model $\widehat U_s=f_\theta(X_s,\mathcal G)$ with the masked loss
+\begin{equation}\label{eq:loss}
+ \mathcal L(\theta)=\frac{1}{78|\mathcal B|}\sum_{s\in\mathcal B}\sum_{i,k}M_{ik}\left(\widehat{\widetilde U}_{sik}-\widetilde U_{sik}\right)^2,
+\end{equation}
+where $\mathcal B$ is a batch and the tilde denotes standardized targets. The mask is fixed by bus type and not determined from target values. Known quantities do not contribute to the loss.
+
+\subsection{Message passing}
+A GNN uses the same message function at each bus. Starting with a hidden representation $h_i^{(0)}$ of the input at bus $i$, one layer aggregates messages from neighbors $\mathcal N(i)$:
+\begin{equation}
+ h_i^{(\ell+1)}=\psi_\ell\left(h_i^{(\ell)},\operatorname{AGG}_{j\in\mathcal N(i)}
+ \varphi_\ell(h_i^{(\ell)},h_j^{(\ell)},a_{ji})\right).
+\end{equation}
+The edge features $a_{ji}$ represent the corresponding real and imaginary admittance entries. Sharing weights makes the parameter count independent of the number of buses. The layers are permutation equivariant: relabeling buses and edges relabels the outputs (the bus-specific statistics must also follow the relabeling). This inductive bias \cite{geo} contrasts with a flattened MLP, which directly connects every bus but assumes a fixed ordering.
+
+I compare three choices of neighborhood update, writing $u_i$ for the convolution output before the residual connection.
+\paragraph{Graph convolution (GCN).} GCN \cite{gcn} uses a fixed, degree-normalized adjacency $\widetilde A$ (including the existing self-loops), with diagonal degree matrix $\widetilde D$. Stacking the node states into $H$ gives
+\begin{equation}
+ U=\widetilde D^{-1/2}\widetilde A\widetilde D^{-1/2}HW+b.
+\end{equation}
+The neighboring features are weighted by graph degrees rather than by the electrical attributes or current operating conditions. This is the simplest of the three graph models.
+
+\paragraph{Edge-aware aggregation (GINE).} GINE \cite{gine} includes the electrical edge attributes in the messages:
+\begin{equation}
+ u_i=\mathrm{MLP}_\ell\left((1+\epsilon_\ell)h_i+\sum_{j\in\mathcal N(i)}
+ \operatorname{ReLU}(h_j+W_e a_{ji}+b_e)\right).
+\end{equation}
+The edge projection maps the two admittance features to the hidden width and $\epsilon_\ell$ is learned. Unlike GCN, this model can distinguish between connections with different admittances. Its aggregation is still a sum and does not explicitly assign attention weights.
+
+\paragraph{Graph attention (TransformerConv).} As discussed in Lecture 16, attention can be interpreted as a weighted lookup in which a query is compared against keys and used to average values. Here a bus attends to its connected neighbors, not to all buses simultaneously. For one head, omitting projection biases,
+\begin{align}
+ q_i&=W_Qh_i,\quad k_j=W_Kh_j,\quad z_j=W_Vh_j,\\
+ \alpha_{ij}&=\frac{\exp\big(q_i^\top(k_j+W_Ea_{ji})/\sqrt{d}\big)}
+ {\sum_{r\in\mathcal N(i)}\exp\big(q_i^\top(k_r+W_Ea_{ri})/\sqrt{d}\big)},\\
+ u_i&=W_R h_i+\operatorname{concat}_{\mathrm{heads}}\left[\sum_{j\in\mathcal N(i)}
+ \alpha_{ij}(z_j+W_Ea_{ji})\right].
+\end{align}
+Softmax normalizes weights over neighbors, division by $\sqrt d$ limits dot-product scale, and four heads learn distinct weighting patterns \cite{shi}. Attention changes with the scenario; the same edge projection affects keys and values. These weights are not physical participation factors and do not enforce Kirchhoff's equations.
+
+All three GNNs have a shared linear encoder, four message-passing layers of width 64 (four heads of dimension 16 in TransformerConv), and a node decoder of widths $64\to64\to4$. Each layer uses
+\begin{equation}
+ h_i^{(\ell+1)}=\operatorname{LayerNorm}\big(h_i^{(\ell)}+\operatorname{GELU}(u_i)\big).
+\end{equation}
+The residual connection helps propagate information through multiple layers; normalization stabilizes hidden activations. The model produces four values per bus, of which only the masked outputs are used. Each graph in a minibatch is disconnected from all other scenarios; the notebook verifies that joint and individual predictions agree. GCN ignores edge attributes, while GINE and TransformerConv receive standardized admittance features. These comparisons therefore vary more than just a single attention component.
+
+\subsection{Non-graph baselines}
+Ridge regression and the MLP take the same nine input features per bus, flattened to a vector of dimension $39\times9=351$, and predict all 78 outputs jointly. The MLP has two fully connected layers of width 128 with GELU activations. Ridge solves
+\begin{equation}
+ \min_{W,b}\ \|T-X_f W-\mathbf 1 b^\top\|_F^2+\lambda\|W\|_F^2,
+\end{equation}
+where $T$ stacks the standardized targets and $X_f$ stacks the flattened input vectors. For the centered input SVD $X_c=U\Sigma V^\top$,
+\begin{equation}
+ W=V\,\operatorname{diag}\!\left(\frac{s_j}{s_j^2+\lambda}\right)U^\top T_c.
+\end{equation}
+I solve this in double precision, discarding singular values at or below $10^{-10}s_1$ and selecting $\lambda$ using validation data. Here the SVD is important because the input columns are strongly correlated. The MLP and ridge can directly access distant buses, while four message-passing layers only transmit scenario-dependent information four hops.
+
+\section{Dataset and experimental design}
+The IEEE 39-bus PowerGraph dataset \cite{powergraph,repo} contains 35,040 simulated operating scenarios in the downloaded files (the paper reports 34,944). Its fixed graph contains 46 undirected connections, represented by 92 directed entries, and 39 diagonal entries of the admittance matrix. Each scenario has two $39\times4$ arrays: known conditions and targets. The data are based on demand profiles and MATPOWER simulations. I use the released operating points instead of building a grid simulator from scratch.
+
+\begin{figure}[!htbp]\centering
+\begin{minipage}[c]{.37\linewidth}\centering\includegraphics[width=\linewidth]{figures/figure_01_grid_topology.pdf}\end{minipage}\hfill
+\begin{minipage}[c]{.60\linewidth}\centering
+\small\begin{tabular}{lrl}\toprule Bus type & Count & Unknowns\\\midrule
+PQ & 29 & $V,\phi$\\
+PV & 9 & $Q_g,\phi$\\
+Slack & 1 & $P_g,Q_g$\\\midrule
+Total & 39 & 78 quantities\\\bottomrule
+\end{tabular}\end{minipage}
+\caption{Fixed IEEE 39-bus graph and the quantities predicted at each type of bus. The graph layout shows connectivity, not geographic location.}
+\end{figure}
+
+\subsection{Preprocessing and splitting}
+The three continuous input channels contain active power (negative for withdrawals), reactive withdrawal, and specified voltage magnitude. The dispatch at PV buses and the generator voltage setpoints are derived from optimal power-flow calculations in the released data. They are available inputs for the conditional problem studied here, but would need to be obtained separately in a demand-only forecasting application.
+
+I use nine features per node. The three continuous channels $x_{sic}$ are first scaled by global training means and standard deviations. For voltage, I calculate these statistics only over PV and slack buses, where voltage is specified. I also use the deviations from each bus's own training mean:
+\begin{equation}
+ g_{sic}=\frac{x_{sic}-\mu_c}{\sigma_c},\qquad
+ d_{sic}=\frac{x_{sic}-\mu_{ic}}{\max(\sigma_{ic},10^{-3}\sigma_c)}.
+\end{equation}
+The remaining three features are the one-hot bus type. Both voltage features are zero at PQ buses. To avoid asking GNNs to learn different constant output offsets at every bus, I subtract each output's training mean and divide by the pooled standard deviation of its variable type:
+\begin{equation}
+ \widetilde U_{sik}=(U_{sik}-\overline U_{ik})/\sigma_k.
+\end{equation}
+The pooled scale is calculated over the original masked values of that variable, not over the centered residuals. The bus-specific means are restored when converting predictions to physical units. This does not add new information from test scenarios, but it is a fixed-topology choice and changes the optimization problem.
+
+I divide the ordered indices into blocks of 672 scenarios, which would correspond to one week at 15-minute resolution. The files do not contain timestamps that independently verify this ordering. Blocks are randomly assigned to training, validation and test using split seed 42, with 48 samples excluded on each side of a boundary between partitions. This removes 2,112 samples and reduces the overlap of immediately adjacent samples. It does not guarantee independent operating conditions.
+
+For the first experiment, I use nested random subsets of the training pool, with a fixed validation and test set. For the second experiment I define the loading index
+\begin{equation}
+ D_s=\sum_{i\in\mathcal V_{\rm PQ}}\max(-X_{si0},0),
+\end{equation}
+the total active withdrawal at PQ buses, and select the 80th percentile of the training pool ($D_*=3210.43$ MW). Only scenarios with $D_s\le D_*$ are used for fitting and validation in the second experiment. Test scenarios are divided according to the same threshold. The largest held-out load on this partition is 3955.78 MW.
+
+\begin{table}[!htbp]\centering
+\caption{Number of scenarios used in the main experiments. The 5\% and 25\% fractions refer to fitting scenarios, not the separate validation or tuning cost.}
+\small\begin{tabular}{lrrrr}\toprule
+Experiment & Training & Validation & Ordinary test & High-load test\\\midrule
+5\% & 1,168 &4,176&\multicolumn{2}{c}{5,376}\\
+25\% & 5,844 &4,176&\multicolumn{2}{c}{5,376}\\
+100\% &23,376&4,176&\multicolumn{2}{c}{5,376}\\
+High-load exclusion &18,701&3,348&4,681&695\\\bottomrule
+\end{tabular}
+\end{table}
+\fig{.76}{figure_02_loading_distribution.pdf}{Loading profile and distributions for the original partition. High-load test scenarios are above the threshold used in the second experiment.}
+
+\subsection{Training protocol and metrics}
+The initial protocol used up to 80 epochs and one seed. The number of optimizer steps differed by training size and voltage scaling included unspecified zeros. I revised training to 20,000 Adam updates for every model, with minibatches of 256, cosine decay, and no dropout or weight decay for this nearly deterministic regression task. I retained the split. The raw data and ridge calculations use float64; the neural networks use float32. These changes were made together, so the improvement cannot be attributed to any single one of them.
+
+For each model, I ran a validation-only sweep at the 25\% budget using 4,000 steps and initial learning rates $3\times10^{-4}$, $10^{-3}$ and $3\times10^{-3}$. All four selected the largest rate. That setting was used across training sizes and in the high-load experiment. The rate decays to $10^{-3}$ times its initial value. I validate every 250 steps and restore the best checkpoint. The three seeds (42, 1, 2) change initialization and batch ordering, not the splits or training subsets. Ridge selects its regularization parameter from $10^{-12}$ to $10$.
+
+I subsequently repeated the short rate search with the 5\% and ordinary-only training sets. Each architecture again selected $3\times10^{-3}$ in the original grid. This helps address the concern that the original tuning used additional labeled scenarios, including higher loads. It does not make the original experiment a completely independent small-data or high-load tuning exercise. A wider learning-rate grid and the fixed training-step limit are discussed below.
+
+The score used to compare the models is the mean squared error after dividing each error by a training-derived reference scale:
+\begin{equation}\label{eq:mse}
+ E=\frac{1}{78|\mathcal T|}\sum_{s\in\mathcal T}\sum_{i,k}
+ M_{ik}\left(\frac{\widehat U_{sik}-U_{sik}}{\sigma^{\rm ref}_k}\right)^2.
+\end{equation}
+The reference scales are held constant across the three sample-efficiency budgets (from the 5\% training set) and across the two loading test regimes (from the ordinary training set). Hence errors are comparable within each experiment. I additionally report MAE in physical units and use Eq.~\eqref{eq:power} to test power balance. The repository contains RMSE and 95th-percentile absolute errors as well.
+
+\begin{table}[!htbp]\centering
+\caption{Model size and settings. The GNNs have four layers and 64 hidden channels in the main experiments.}
+\small\begin{tabular}{lrl}\toprule Model & Parameters & Main distinction\\\midrule
+Ridge &27,456 & Closed-form linear regression\\
+MLP &71,630 & Two width-128 hidden layers, global input\\
+GCN &22,212 & Fixed weighted neighborhood aggregation\\
+GINE &39,624 & Edge features in sum aggregation\\
+TransformerConv &72,644 & Edge-aware four-head attention\\\bottomrule
+\end{tabular}
+\end{table}
+For additional context, I calculate the per-output training mean, linear and cubic regression on the scalar loading index, and one-nearest-neighbor (1-NN) on either the loading index or the full standardized input. The latter predicts the label of the closest training scenario. All are fitted using the training pool. These are checks on whether the grid models are learning something that simpler methods cannot.
+
+\section{Sample efficiency}
+Table~\ref{tab:se} compares the models at three training sizes. In the original partition, ridge regression fits the data with very low error at every size. The MLP has lower error than all three GNNs for all three seeds at all three budgets. Among the graph models, TransformerConv performs best on this split. At 100\% its mean error is about 4.9 times that of the MLP.
+
+\begin{table}[!htbp]\centering\small
+\caption{Sample-efficiency test MSE, mean $\pm$ sample standard deviation across three training seeds; deterministic baselines are single values.}\label{tab:se}
+\begin{tabular}{lrrr}\toprule
+Model & 5\% (1,168) & 25\% (5,844) & 100\% (23,376)\\\midrule
+Ridge & $\e{2.14}{-12}$ & $\e{7.16}{-12}$ & $\e{6.56}{-12}$\\
+MLP & $\m{2.88}{0.51}{-8}$ & $\m{3.77}{0.15}{-8}$ & $\m{3.86}{0.67}{-8}$\\
+GCN & $\m{4.78}{0.73}{-7}$ & $\m{5.13}{0.65}{-7}$ & $\m{5.04}{0.79}{-7}$\\
+GINE & $\m{3.35}{0.07}{-7}$ & $\m{3.54}{0.12}{-7}$ & $\m{3.53}{0.32}{-7}$\\
+TransformerConv & $\m{1.82}{0.03}{-7}$ & $\m{1.71}{0.13}{-7}$ & $\m{1.89}{0.20}{-7}$\\\midrule
+Training mean & $\e{3.01}{-2}$ & $\e{3.03}{-2}$ & $\e{3.00}{-2}$\\
+Loading cubic & $\e{1.50}{-5}$ & $\e{1.54}{-5}$ & $\e{1.47}{-5}$\\
+Loading 1-NN & $\e{5.90}{-7}$ & $\e{2.13}{-8}$ & $\e{1.27}{-9}$\\
+Input 1-NN & $\e{5.74}{-7}$ & $\e{2.09}{-8}$ & $\e{9.95}{-10}$\\\bottomrule
+\end{tabular}
+\end{table}
+\fig{.61}{figure_R1_sample_efficiency.pdf}{Test errors as a function of the number of fitting scenarios. Error bars show the minimum and maximum of the three neural seeds.}
+
+The first hypothesis is not supported by these results. In particular, none of the four neural models shows a consistent decrease in error as the number of available scenarios increases. One-nearest-neighbor behaves differently: the loading-only lookup improves by a factor of 464 from the smallest to the largest training pool, eventually beating every neural model. This suggests that the training data become very dense in a small part of input space.
+
+Optimization also matters. Equal gradient-update counts mean the smallest dataset is revisited many more times. Figure~\ref{fig:train} shows improvement late in training: the 48 main fits select checkpoints between steps 19,250 and 20,000. The curves describe performance under a fixed step budget, not the best possible performance at each data size.
+\begin{figure}[!htbp]\centering\includegraphics[width=\linewidth]{figures/figure_R3_training_curves.pdf}\caption{Training and validation loss for the full training pool, seed 42. Dotted lines mark best validation checkpoints. The two losses use the training normalization, not the reference scale in Eq.~\eqref{eq:mse}.}\label{fig:train}\end{figure}
+
+\section{Generalization to high loading}
+When the higher-loading scenarios are excluded from fitting, all four neural models have substantially higher errors on the high-load test subset than on ordinary conditions (Table~\ref{tab:ood}). TransformerConv gives the lowest ordinary-condition error among the GNNs, but GCN does better under high loading in each seed. The second hypothesis is therefore also not supported by this experiment. This result does not imply that attention is inherently bad at extrapolation: these architectures have different aggregation mechanisms, numbers of parameters and optimization characteristics.
+
+\begin{table}[!htbp]\centering\small
+\caption{Test MSE for the ordinary-only training experiment. Neural values are mean $\pm$ sample standard deviation over three seeds.}\label{tab:ood}
+\begin{tabular}{lrrr}\toprule Model & Ordinary & High loading & High/ordinary\\\midrule
+Ridge & $\e{2.30}{-14}$ & $\e{4.22}{-8}$ & $\e{1.8}{6}$\\
+MLP & $\m{2.59}{0.92}{-9}$ & $\m{2.05}{0.35}{-4}$ & $\e{7.9}{4}$\\
+GCN & $\m{2.89}{0.41}{-7}$ & $\m{3.41}{0.96}{-3}$ & $\e{1.2}{4}$\\
+GINE & $\m{1.23}{0.13}{-7}$ & $\m{1.16}{0.28}{-2}$ & $\e{9.4}{4}$\\
+TransformerConv & $\m{7.43}{0.16}{-8}$ & $\m{1.07}{0.24}{-2}$ & $\e{1.4}{5}$\\\midrule
+Loading linear & $\e{1.20}{-4}$ & $\e{2.03}{-3}$ &17\\
+Loading cubic & $\e{8.09}{-6}$ & $\e{1.07}{-3}$ &132\\
+Loading 1-NN & $\e{1.03}{-9}$ & $\e{1.80}{-2}$ & $\e{1.8}{7}$\\\bottomrule
+\end{tabular}
+\end{table}
+
+The one-dimensional loading baselines are revealing. A straight line or cubic in loading has larger ordinary test error than the GNNs but lower high-load error than any of them. Nearest-neighbor performs well on ordinary cases but cannot extrapolate beyond its highest training neighbor. Ridge has the smallest absolute error on this partition, even though the relative increase in its error is large because its ordinary error is so small. The repository also shows individual bus errors and scenario-level error versus loading.
+
+
+\section{Understanding the results}
+\subsection{What information is in the inputs?}
+The unexpectedly small ridge errors made me question whether information about the targets had entered the inputs. I checked the masks, the partition indices, the batch independence of the GNNs, and the use of training-only normalization. The actual dataset also required closer inspection.
+
+On the training split, the centered active demand at the PQ buses has numerical rank one: the varying demand values are essentially fixed bus proportions multiplied by a common loading factor. The initial six-feature standardized representation has 99.69\% of its variance in its first principal component. This does not mean that the full feature vector is exactly rank one; dispatch and voltage setpoints vary as well, and low-variance directions may still be useful. To test how much of the accuracy comes from the input features, I refit ridge on subsets of the inputs (Table~\ref{tab:input}).
+
+\begin{table}[!htbp]\centering\small
+\caption{Ridge input ablation using training-only fitting and validation. PCA components are also fitted on training data.}\label{tab:input}
+\begin{tabular}{lrrr}\toprule Input & Full-data test & Ordinary & High loading\\\midrule
+Full & $\e{6.56}{-12}$ & $\e{2.30}{-14}$ & $\e{4.22}{-8}$\\
+PQ demand only & $\e{4.17}{-4}$ & $\e{1.20}{-4}$ & $\e{2.03}{-3}$\\
+PV active power only & $\e{6.09}{-7}$ & $\e{1.42}{-11}$ & $\e{2.73}{-6}$\\
+Voltage setpoints only & $\e{1.20}{-6}$ & $\e{1.09}{-9}$ & $\e{3.73}{-5}$\\
+Without voltage setpoints & $\e{5.85}{-7}$ & $\e{1.20}{-11}$ & $\e{3.29}{-6}$\\
+PCA-1 & $\e{4.20}{-4}$ & $\e{1.28}{-4}$ & $\e{2.21}{-3}$\\
+PCA-5 & $\e{9.40}{-7}$ & $\e{4.54}{-10}$ & $\e{9.95}{-6}$\\
+PCA-12 & $\e{3.00}{-9}$ & $\e{2.59}{-12}$ & $\e{3.57}{-7}$\\\bottomrule
+\end{tabular}
+\end{table}
+Demand alone produces much larger errors. With PV active power and voltage setpoints, the models receive information derived from the operating-point calculation. This is not direct leakage of the masked targets, provided these inputs are known when making a prediction. It is nevertheless an important restriction on the interpretation. In particular, the results do not establish that the model could replace an optimal power-flow calculation when these quantities are unknown.
+
+There is also substantial proximity between training and test inputs. Using the initial protocol's normalized six-feature space, 99.29\% of full test inputs and 99.89\% of ordinary test inputs have a nearest training neighbor within RMS distance $10^{-4}$; the corresponding fraction is only 0.14\% under high loading. One exact duplicate was found in the initial full test analysis; dropping it changed the initial errors by at most 0.015\%. The strong lookup baseline and the proximity analysis point to dense interpolation rather than diverse independent grid conditions. Thus, disjoint row indices alone do not resolve all questions about generalization.
+
+\subsection{Does a larger receptive field help?}
+A node in a four-layer GNN receives information from buses at most four hops away. The graph diameter is 10, and a four-hop neighborhood covers about 47\% of the buses on average. At the slack bus it covers about 36\%. Since the AC equations are globally coupled, this could contribute to the gap between the MLP and the graph models.
+
+I increased GINE's depth from four to ten layers and repeated the two full-training experiments with three seeds. Ten layers allow a node to receive information from every other bus. A deeper GNN also has more parameters (91,470 instead of 39,624), so I tested a four-layer GINE with width 98 and nearly the same parameter count (90,658). The supplementary GPU budget only allowed two wide-model seeds in the full-data experiment and one in the high-load experiment.
+
+\begin{table}[!htbp]\centering\small
+\caption{GINE depth and width ablation. Results are mean MSE with sample standard deviation; $n$ is the number of completed seeds.}\label{tab:depth}
+\begin{tabular}{lrrr}\toprule
+Model & Full-data test & Ordinary & High loading\\\midrule
+4 layers, width 64 ($n=3$) & $\m{3.53}{0.32}{-7}$ & $\m{1.23}{0.13}{-7}$ & $\m{1.16}{0.28}{-2}$\\
+10 layers, width 64 ($n=3$) & $\m{1.99}{0.18}{-7}$ & $\m{5.70}{0.95}{-8}$ & $\m{2.52}{0.82}{-2}$\\
+4 layers, width 98 & $\m{2.99}{0.14}{-7}$ ($n=2$) & $\e{8.65}{-8}$ ($n=1$) & $\e{2.09}{-2}$ ($n=1$)\\\bottomrule
+\end{tabular}
+\end{table}
+
+Increasing depth reduces average error on the full and ordinary test sets by factors of 1.8 and 2.2, respectively, but raises the high-load error by about 2.2 times. The wider four-layer model also improves ordinary prediction relative to the four-layer base in the completed runs. The deeper model has lower ordinary error than the wider model, although the width comparison is incomplete. These results are consistent with longer-range information helping with interpolation, but do not isolate receptive field as the only explanation. More hops do not guarantee generalization.
+
+\subsection{Sensitivity to training and data partitions}
+The initial single-seed experiment produced a different ordering of the graph models. The revised protocol improved their full-data errors by orders of magnitude, but did not consistently improve high-load errors. This is why it was important to compare the same architectures again after reviewing training, preprocessing and baselines.
+
+The supplementary 4,000-step validation sweeps extended the learning-rate grid to $10^{-2}$. Several graph architectures improved at this rate, including all three on ordinary-only validation. Of the longer comparisons that finished, GCN at $10^{-2}$ improved its full-data test MSE from $\e{5.88}{-7}$ to $\e{3.60}{-7}$ (seed 42), while MLP's high-load error increased from $\e{2.06}{-4}$ to $\e{2.96}{-3}$. The planned 60,000-step runs did not finish because of the GPU limit. Consequently, I cannot conclude that every graph architecture was trained to its best achievable accuracy.
+
+To distinguish variability due to training initialization from variability due to the choice of test conditions, I also repeated the full-data and high-load experiments on two other block assignments (split seeds 7 and 2026). Each new partition has its own training statistics and loading threshold; the original experiment's reference scales are retained only for reporting errors in common units. For these additional runs I used one training seed (42), not three. These are sensitivity checks on overlapping partitions of the same dataset, not independent external tests.
+
+\fig{.9}{partition_sensitivity.pdf}{Results for the three block partitions (training seed 42). The high-load test sets have different ranges, so this figure shows sensitivity to the partition rather than repeated measurements of the same extrapolation task.}
+
+The MLP still beats the three GNNs on all three partitions, and GCN remains the lowest-error graph model under high loading. However, the ordering of GNNs on the full-data test set changes. Most importantly, ridge's nearly perfect fit does not hold for every partition.
+
+\begin{table}[!htbp]\centering\small
+\caption{Sensitivity of ridge regression to the range of the full training pool. Error is recomputed against saved labels using the original sample-efficiency reference scale.}\label{tab:partition}
+\begin{tabular}{rrrrrr}\toprule
+Split seed & Train max (MW)& Test max (MW)& Test above max & Overall MSE & MSE at/below max\\\midrule
+42 & 5,136 & 3,956 & 0 & $\e{6.56}{-12}$ & $\e{6.56}{-12}$\\
+7 & 4,822 & 5,136 & 82 & $\e{3.04}{-3}$ & $\e{1.23}{-11}$\\
+2026 & 4,818 & 4,921 & 28 & $\e{6.19}{-9}$ & $\e{2.93}{-9}$\\\bottomrule
+\end{tabular}
+\end{table}
+
+For split seed 7, both the MLP and the loading-only lookup have lower full-test error than ridge. To understand why, I refit ridge on CPU using the same procedure and separated its errors by whether test loading exceeds the maximum training load. Only 82 of the 5,184 test scenarios are above that maximum, yet they account for more than 99.99\% of the squared error. The remaining scenarios have MSE $\e{1.23}{-11}$. The 2026 partition also has a greater error contribution from the small set above its training maximum. This helps explain the original result: the near-perfect linear fit is specific to the operating conditions covered, not a general property of AC power flow. The alternative partitions also have more extreme high-load test ranges, which increases neural-model errors.
+
+\FloatBarrier
+\section{Checking the physical solution}
+The loss measures agreement with the released labels. It does not check whether the predicted generator outputs and voltages are mutually consistent or whether the solution meets the AC equations. I therefore perform two additional checks.
+
+First, I reconstruct the complex voltages from the predicted or reference quantities, using the specified PV and slack voltage magnitudes and zero slack angle. I construct $Y$ from the published edge attributes. The net power computed from voltage is
+\begin{equation}
+ S^{\rm calc}=100v\odot\overline{Yv}.
+\end{equation}
+At non-slack buses, active injection is specified, and at PQ buses reactive injection is specified. I measure the absolute differences against those inputs. This check does not need target labels, and it tests the voltage state rather than the predicted generator outputs.
+\begin{table}[!htbp]\centering\small
+\caption{High-loading MAE against published voltage labels and specified-injection mismatch. The neural values are seed means.}\label{tab:phys}
+\begin{tabular}{lrrrr}\toprule Model & $V$ (p.u.) & $\phi$ (deg) & $|\Delta P|$ (MW) & $|\Delta Q|$ (MVAr)\\\midrule
+Published labels & -- & -- & $\e{1.35}{-4}$ & $\e{6.52}{-6}$\\
+Ridge & $\e{7.61}{-7}$ & $\e{2.73}{-4}$ & 0.0053 & 0.0014\\
+MLP & $\e{1.56}{-4}$ &0.0211&7.15&3.35\\
+GCN & $\e{3.29}{-4}$ &0.0645&14.62&4.60\\
+GINE & $\e{5.74}{-4}$ &0.1360&20.50&7.12\\
+TransformerConv & $\e{5.35}{-4}$ &0.1210&29.26&6.93\\
+Loading cubic & $\e{3.32}{-4}$ &0.0611&1.01&0.89\\\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:phys}, voltage errors that appear small can still produce meaningful power-balance mismatches. For example, the GCN has a voltage-magnitude MAE of roughly $3.3\times10^{-4}$ p.u. but an average specified active mismatch of 14.6 MW. The GNNs' predictions are not constrained to satisfy Eq.~\eqref{eq:power}.
+
+Second, I use SciPy's hybrid nonlinear root solver from a flat start to independently solve the 38 non-slack active and 29 PQ reactive equations. The solver uses only the published inputs and admittance matrix; it does not use the reference voltage solution as an initial guess. For 100 randomly selected scenarios from each of the ordinary and high-load sets, all 200 solve with maximum specified mismatch below $9\times10^{-12}$ p.u. The published PQ voltages and non-slack angles agree closely with these independently computed values: for the high-load sample the magnitude MAE is $9.98\times10^{-9}$ p.u. and angle MAE about $1.1\times10^{-5}$ degrees. However, under the input convention used to reconstruct generator powers, the published labels differ from the corresponding solver outputs by 31.1 MVAr (PV generators' reactive power), 5.93 MW (slack active power), and 70.7 MVAr (slack reactive power).
+
+I also reconstruct generator powers using each model's own predicted voltage state, subtracting the local published net withdrawals, and compare them with its predicted generator outputs. Table~\ref{tab:gap} gives these internal consistency gaps across all 695 high-load scenarios.
+\begin{table}[!htbp]\centering\small
+\caption{Mean absolute difference between predicted/labeled generator power and power inferred from its own voltage state, using the published input convention. Recomputed from saved main-run predictions.}\label{tab:gap}
+\begin{tabular}{lrrr}\toprule Model & PV $Q_g$ (MVAr) & Slack $P_g$ (MW) & Slack $Q_g$ (MVAr)\\\midrule
+Published labels &31.17&5.92&70.40\\
+Ridge &31.17&5.90&70.41\\
+MLP &31.09&5.27&71.17\\
+GCN &31.74&7.83&73.32\\
+GINE &32.64&8.25&78.79\\
+TransformerConv &32.33&9.17&77.58\\\bottomrule
+\end{tabular}
+\end{table}
+
+A mismatch of similar magnitude is already present in the published labels. The models largely reproduce it, including ridge. This could reflect the way the dataset's generator labels were constructed, a difference in local demand convention, or other preprocessing in the reference simulations. I cannot determine the exact cause from these files, so I do not treat these generator labels as independently verified net injections. The conditional voltage task is much better supported by the independent solver. This distinction matters more than an extremely small aggregate test loss.
+
+\section{Discussion and conclusion}
+The results do not support either original hypothesis on this benchmark under the training protocol used. The GNNs have higher error than the MLP at all three sample budgets and across the two loading regimes. The depth ablation shows that larger neighborhoods can help with ordinary predictions, but the same change does not improve performance under a loading shift. Attention is useful relative to the other graph models on ordinary scenarios, yet the fixed-weight GCN performs better under high loading in this experiment. I cannot make a general causal claim about attention because a controlled attention-only ablation was not performed.
+
+The narrow range of demand patterns and informative conditional dispatch and voltage features help explain the results. Ridge and the MLP can use all buses directly, whereas the GNNs have finite receptive fields and shared weights. The simple baselines show how far interpolation can go; the alternative partitions show how quickly that advantage can disappear beyond the training range.
+
+For practical use, I would not replace a conventional AC solver on the basis of these results. The CPU timing check on the same Colab host found roughly 0.004 ms per scenario for ridge and MLP, 0.13--0.59 ms for the GNNs, and 3.54 ms for the flat-start SciPy solver. These are batched model forward-pass timings, excluding preprocessing, compared with individual solver calls on a different subset. They illustrate potential speed, not an end-to-end or accuracy-matched comparison with optimized power-flow software. A useful application might instead use a learned approximation to initialize a solver or prioritize scenarios for further analysis, with a residual check before accepting a solution.
+
+The main limitations are that only one fixed topology was studied, the simulation set is unusually correlated, and preprocessing assumes the identities of the buses are known. Alternative partitions reuse the same data; the revised method and post-hoc checks were also developed after seeing earlier test results. Further learning-rate and training-length experiments were limited by the available GPU time. The physical check does not account for line limits, generator limits, topology changes, or all possible solutions of the nonlinear equations. I also did not complete the optional IEEE 118-bus extension from the proposal.
+
+A next step is to vary demand independently across buses, vary dispatch and topology, and verify labels against a consistent physical solver. Comparing the same architecture with and without attention, with prediction and physical losses, could test more directly when graph structure helps.
+
+\paragraph{Reproducibility and assistance.} The repository contains the executed primary and supplementary notebooks, unmodified exported run metrics, and a separate CPU script that reconciles missing comparisons using the original saved predictions and checks the alternative-partition ridge errors. Initial runs are archived separately. AI assistance was used for code development and debugging, methodological review, and drafting and editing the report. Reported numerical results are from the executed runs or the documented CPU checks.
+
+\small
+\begin{thebibliography}{10}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+\bibitem{powerflownet} N. Lin et al. PowerFlowNet: Power flow approximation using message passing graph neural networks. \emph{International Journal of Electrical Power \& Energy Systems}, 160, 110112, 2024. \href{https://doi.org/10.1016/j.ijepes.2024.110112}{doi:10.1016/j.ijepes.2024.110112}.
+\bibitem{powergraph} A. Varbella, K. Amara, B. Gjorgiev, M. El-Assady, and G. Sansavini. PowerGraph: A power grid benchmark dataset for graph neural networks. \emph{NeurIPS Datasets and Benchmarks}, 2024. \href{https://arxiv.org/abs/2402.02827}{arXiv:2402.02827}.
+\bibitem{safe} S. Ghamizi, A. Bojchevski, A. Ma, and J. Cao. SafePowerGraph: Safety-aware evaluation of graph neural networks for transmission power grids. 2024. \href{https://arxiv.org/abs/2407.12421}{arXiv:2407.12421}.
+\bibitem{weak} N. McGreivy and A. Hakim. Weak baselines and reporting biases lead to overoptimism in machine learning for fluid-related partial differential equations. \emph{Nature Machine Intelligence}, 2024. \href{https://doi.org/10.1038/s42256-024-00897-5}{doi:10.1038/s42256-024-00897-5}.
+\bibitem{geo} M. M. Bronstein et al. Geometric deep learning: Grids, groups, graphs, geodesics, and gauges. 2021. \href{https://arxiv.org/abs/2104.13478}{arXiv:2104.13478}.
+\bibitem{gcn} T. N. Kipf and M. Welling. Semi-supervised classification with graph convolutional networks. \emph{ICLR}, 2017. \href{https://arxiv.org/abs/1609.02907}{arXiv:1609.02907}.
+\bibitem{gine} W. Hu et al. Strategies for pre-training graph neural networks. \emph{ICLR}, 2020. \href{https://arxiv.org/abs/1905.12265}{arXiv:1905.12265}.
+\bibitem{shi} Y. Shi et al. Masked label prediction: Unified message passing model for semi-supervised classification. \emph{IJCAI}, 2021. \href{https://doi.org/10.24963/ijcai.2021/214}{doi:10.24963/ijcai.2021/214}.
+\bibitem{repo} PowerGraph-Datasets. \href{https://github.com/PowerGraph-Datasets/PowerGraph-Node}{PowerGraph-Node code}; \href{https://figshare.com/articles/dataset/PowerGraph/22820534}{PowerGraph dataset (Figshare)}.
+\end{thebibliography}
+\end{document}
