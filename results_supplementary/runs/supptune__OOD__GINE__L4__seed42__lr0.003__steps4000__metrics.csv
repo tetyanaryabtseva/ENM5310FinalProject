@@ -1,0 +1,2 @@
+Model,Case,Group,Seed,Layers,LR,Steps,Best_step,Validation_MSE,Train_seconds,Parameters,Train_device,Training_scenarios,Hidden
+GINE,OOD,supptune,42,4,0.003,4000,4000,6.645398185531687e-07,40.06878498600008,39624,cuda,18701,64
