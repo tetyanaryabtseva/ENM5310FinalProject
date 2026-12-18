@@ -1,0 +1,6 @@
+{
+  "GCN": 0.003,
+  "GINE": 0.003,
+  "MLP": 0.003,
+  "TransformerConv": 0.003
+}
