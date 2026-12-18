@@ -1,0 +1,7 @@
+Experiment,Split,Split seed,Neural ranking,Ridge best overall,MLP beats every GNN,Best GNN,Linear loading beats every GNN
+OOD,High-loading,7,MLP < GCN < TransformerConv < GINE,True,True,GCN,True
+OOD,High-loading,2026,MLP < GCN < TransformerConv < GINE,True,True,GCN,True
+OOD,Ordinary,7,MLP < TransformerConv < GINE < GCN,True,True,TransformerConv,False
+OOD,Ordinary,2026,MLP < TransformerConv < GINE < GCN,True,True,TransformerConv,False
+SE_100,Test,7,MLP < GCN < TransformerConv < GINE,False,True,GCN,False
+SE_100,Test,2026,MLP < TransformerConv < GCN < GINE,True,True,TransformerConv,False

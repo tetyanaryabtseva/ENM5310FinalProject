@@ -1,0 +1,5 @@
+Tuning case,Model,Selected (original grid),Agrees with main run,Val at 3e-3,Val at 1e-2,Selected (extended grid),1e-2 better than 3e-3
+SE_05,MLP,0.003,True,1.0295519768629262e-06,1.0639700491955123e-06,0.003,False
+SE_05,GCN,0.003,True,4.368301070244698e-06,2.8187486730363463e-06,0.01,True
+SE_05,GINE,0.003,True,1.3775740644726299e-06,1.292865076230293e-06,0.01,True
+SE_05,TransformerConv,0.003,True,1.5298686732370952e-06,1.2789012275636448e-06,0.01,True

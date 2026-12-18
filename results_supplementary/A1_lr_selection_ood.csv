@@ -1,0 +1,5 @@
+Tuning case,Model,Selected (original grid),Agrees with main run,Val at 3e-3,Val at 1e-2,Selected (extended grid),1e-2 better than 3e-3
+OOD,MLP,0.003,True,3.986446308358376e-07,4.320506943943318e-07,0.003,False
+OOD,GCN,0.003,True,1.8913706562959174e-06,1.1465153036582254e-06,0.01,True
+OOD,GINE,0.003,True,6.645398185531687e-07,6.15369683173223e-07,0.01,True
+OOD,TransformerConv,0.003,True,8.432389376378154e-07,5.681030987572692e-07,0.01,True

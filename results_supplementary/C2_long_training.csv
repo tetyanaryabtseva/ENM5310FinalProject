@@ -1,0 +1,13 @@
+Case,Split,Model,"20k steps (main, seed 42)",60k steps (seed 42),Best step,Improvement factor
+SE_100,Test,MLP,,,,
+SE_100,Test,GCN,,,,
+SE_100,Test,GINE,,,,
+SE_100,Test,TransformerConv,,,,
+OOD,Ordinary,MLP,,,,
+OOD,Ordinary,GCN,,,,
+OOD,Ordinary,GINE,,,,
+OOD,Ordinary,TransformerConv,,,,
+OOD,High-loading,MLP,,,,
+OOD,High-loading,GCN,,,,
+OOD,High-loading,GINE,,,,
+OOD,High-loading,TransformerConv,,,,

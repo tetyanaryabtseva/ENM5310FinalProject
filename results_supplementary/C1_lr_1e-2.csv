@@ -1,0 +1,10 @@
+Model,Case,Split,"lr 3e-3 (main, seed 42)",lr 1e-2 (seed 42),Ratio
+GCN,SE_100,Test,,3.595508467394634e-07,
+GCN,OOD,Ordinary,,,
+GCN,OOD,High-loading,,,
+MLP,SE_100,Test,,5.6609759275171624e-08,
+MLP,OOD,Ordinary,,1.4604104735349052e-08,
+MLP,OOD,High-loading,,0.0029583482538688088,
+TransformerConv,SE_100,Test,,,
+TransformerConv,OOD,Ordinary,,,
+TransformerConv,OOD,High-loading,,,

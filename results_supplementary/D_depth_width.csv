@@ -1,0 +1,4 @@
+Case,Split,"GINE 4 layers, width 64","GINE 10 layers, width 64","GINE 4 layers, width 98",MLP,Deep / base,Wide / base
+SE_100,Test,-,2.096e-07 ± 2.4e-09 (n=2),2.990e-07 ± 1.4e-08 (n=2),-,,
+OOD,Ordinary,-,6.172e-08 ± 7.1e-09 (n=2),8.654e-08,-,,
+OOD,High-loading,-,2.986e-02 ± 1.3e-04 (n=2),2.089e-02,-,,
