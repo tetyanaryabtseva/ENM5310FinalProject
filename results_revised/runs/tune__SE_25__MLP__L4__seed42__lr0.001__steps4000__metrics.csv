@@ -1,0 +1,2 @@
+Model,Case,Group,Seed,Layers,LR,Steps,Best_step,Validation_MSE,Train_seconds,Parameters,Train_device,Training_scenarios
+MLP,SE_25,tune,42,4,0.001,4000,4000,1.59203303763797e-06,14.102423233999957,71630,cuda,5844
