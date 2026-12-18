@@ -1,0 +1,66 @@
+{
+  "CONFIG": {
+    "total_steps": 20000,
+    "eval_every": 250,
+    "batch_size": 256,
+    "eval_batch_size": 1024,
+    "weight_decay": 0.0,
+    "dropout": 0.0,
+    "lr_grid": [
+      0.0003,
+      0.001,
+      0.003
+    ],
+    "lr_min_factor": 0.001,
+    "tune_case": "SE_25",
+    "tune_steps": 4000,
+    "tune_seed": 42,
+    "gnn_hidden": 64,
+    "gnn_layers": 4,
+    "gnn_heads": 4,
+    "mlp_hidden": 128,
+    "per_bus_scale_floor": 0.001,
+    "ridge_log10_alphas": [
+      -12,
+      -11,
+      -10,
+      -9,
+      -8,
+      -7,
+      -6,
+      -5,
+      -4,
+      -3,
+      -2,
+      -1,
+      0,
+      1
+    ],
+    "ridge_rcond": 1e-10
+  },
+  "RUN_SETTINGS": {
+    "seeds": [
+      42,
+      1,
+      2
+    ],
+    "neural_models": [
+      "MLP",
+      "GCN",
+      "GINE",
+      "TransformerConv"
+    ],
+    "depth_ablation_models": [
+      "GINE"
+    ],
+    "depth_ablation_layers": 10,
+    "depth_ablation_cases": [
+      "SE_100",
+      "OOD"
+    ],
+    "solver_scenarios_per_regime": 100,
+    "timing_scenarios": 1024,
+    "timing_threads": 2
+  },
+  "tag": "09d67ccb"
+}

@@ -1,0 +1,16 @@
+Case,Split,Seed,Ranking (best first),Best GNN
+OOD,High-loading,1,MLP < GCN < TransformerConv < GINE,GCN
+OOD,High-loading,2,MLP < GCN < TransformerConv < GINE,GCN
+OOD,High-loading,42,MLP < GCN < TransformerConv < GINE,GCN
+OOD,Ordinary,1,MLP < TransformerConv < GINE < GCN,TransformerConv
+OOD,Ordinary,2,MLP < TransformerConv < GINE < GCN,TransformerConv
+OOD,Ordinary,42,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_05,Test,1,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_05,Test,2,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_05,Test,42,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_100,Test,1,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_100,Test,2,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_100,Test,42,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_25,Test,1,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_25,Test,2,MLP < TransformerConv < GINE < GCN,TransformerConv
+SE_25,Test,42,MLP < TransformerConv < GINE < GCN,TransformerConv

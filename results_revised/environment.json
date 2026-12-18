@@ -1,0 +1,7 @@
+{
+  "python": "3.13.18",
+  "torch": "2.14.1+cu130",
+  "torch_geometric": "2.8.1",
+  "device": "cuda",
+  "gpu": "Tesla T4"
+}
