@@ -1,0 +1,101 @@
+{
+  "device": "Tesla T4",
+  "minutes_used": 119.2,
+  "time_budget_min": 120,
+  "skipped_runs": [
+    "wide__OOD__GINE__L4__h98__seed1__lr0.003__steps20000",
+    "wide__SE_100__GINE__L4__h98__seed2__lr0.003__steps20000",
+    "wide__OOD__GINE__L4__h98__seed2__lr0.003__steps20000",
+    "lr1e-2__SE_100__TransformerConv__L4__seed42__lr0.01__steps20000",
+    "lr1e-2__OOD__GCN__L4__seed42__lr0.01__steps20000",
+    "lr1e-2__OOD__TransformerConv__L4__seed42__lr0.01__steps20000",
+    "long__SE_100__MLP__L4__seed42__lr0.003__steps60000",
+    "long__SE_100__GCN__L4__seed42__lr0.003__steps60000",
+    "long__SE_100__GINE__L4__seed42__lr0.003__steps60000",
+    "long__SE_100__TransformerConv__L4__seed42__lr0.003__steps60000",
+    "long__OOD__MLP__L4__seed42__lr0.003__steps60000",
+    "long__OOD__GCN__L4__seed42__lr0.003__steps60000",
+    "long__OOD__GINE__L4__seed42__lr0.003__steps60000",
+    "long__OOD__TransformerConv__L4__seed42__lr0.003__steps60000"
+  ],
+  "A1_ood_selection_agrees_with_main": true,
+  "A1_ood_selected": {
+    "MLP": 0.003,
+    "GCN": 0.003,
+    "GINE": 0.003,
+    "TransformerConv": 0.003
+  },
+  "A2_se05_selected": {
+    "MLP": 0.003,
+    "GCN": 0.003,
+    "GINE": 0.003,
+    "TransformerConv": 0.003
+  },
+  "grid_edge_models_1e-2_better": [
+    "GCN",
+    "MLP",
+    "TransformerConv"
+  ],
+  "F_rankings": [
+    {
+      "Experiment": "OOD",
+      "Split": "High-loading",
+      "Split seed": 7,
+      "Neural ranking": "MLP < GCN < TransformerConv < GINE",
+      "Ridge best overall": true,
+      "MLP beats every GNN": true,
+      "Best GNN": "GCN",
+      "Linear loading beats every GNN": true
+    },
+    {
+      "Experiment": "OOD",
+      "Split": "High-loading",
+      "Split seed": 2026,
+      "Neural ranking": "MLP < GCN < TransformerConv < GINE",
+      "Ridge best overall": true,
+      "MLP beats every GNN": true,
+      "Best GNN": "GCN",
+      "Linear loading beats every GNN": true
+    },
+    {
+      "Experiment": "OOD",
+      "Split": "Ordinary",
+      "Split seed": 7,
+      "Neural ranking": "MLP < TransformerConv < GINE < GCN",
+      "Ridge best overall": true,
+      "MLP beats every GNN": true,
+      "Best GNN": "TransformerConv",
+      "Linear loading beats every GNN": false
+    },
+    {
+      "Experiment": "OOD",
+      "Split": "Ordinary",
+      "Split seed": 2026,
+      "Neural ranking": "MLP < TransformerConv < GINE < GCN",
+      "Ridge best overall": true,
+      "MLP beats every GNN": true,
+      "Best GNN": "TransformerConv",
+      "Linear loading beats every GNN": false
+    },
+    {
+      "Experiment": "SE_100",
+      "Split": "Test",
+      "Split seed": 7,
+      "Neural ranking": "MLP < GCN < TransformerConv < GINE",
+      "Ridge best overall": false,
+      "MLP beats every GNN": true,
+      "Best GNN": "GCN",
+      "Linear loading beats every GNN": false
+    },
+    {
+      "Experiment": "SE_100",
+      "Split": "Test",
+      "Split seed": 2026,
+      "Neural ranking": "MLP < TransformerConv < GCN < GINE",
+      "Ridge best overall": true,
+      "MLP beats every GNN": true,
+      "Best GNN": "TransformerConv",
+      "Linear loading beats every GNN": false
+    }
+  ]
+}
