@@ -1,0 +1,4 @@
+Model,Hidden width,Message-passing layers,Parameters
+GCN,64,4,22020
+GINE,64,4,39432
+TransformerConv,64,4,72452

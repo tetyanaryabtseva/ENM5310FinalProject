@@ -1,0 +1,8 @@
+Partition,Scenarios,Min load (MW),Max load (MW),Mean load (MW)
+Experiment 1 - Train,23376,1797.6432,5136.006,2843.9539
+Experiment 1 - Validation,4176,1868.6907,4817.5933,2833.251
+Experiment 1 - Test,5376,1938.6902,3955.784,2748.953
+Experiment 2 - Train,18701,1797.6432,3210.4282,2629.9907
+Experiment 2 - Validation,3348,1868.6907,3210.1135,2607.7678
+Experiment 2 - Ordinary test,4681,1938.6902,3210.2554,2650.5383
+Experiment 2 - High-load test,695,3210.6777,3955.784,3411.8008
