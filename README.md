@@ -61,5 +61,3 @@ The training/validation/test rows are disjoint, normalization is fitted on train
 ## Data and references
 
 A. Varbella et al., *PowerGraph: A power grid benchmark dataset for graph neural networks*, NeurIPS 2024 ([paper](https://arxiv.org/abs/2402.02827), [data](https://figshare.com/articles/dataset/PowerGraph/22820534), [code](https://github.com/PowerGraph-Datasets/PowerGraph-Node)). IEEE39 archive: https://ndownloader.figshare.com/files/46619152. Additional references in the report.
-
-AI assistance was used for code development and debugging, methodological review, and report drafting/editing. The executed notebooks and exported/reconciled results document the analysis.
