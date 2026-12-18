@@ -1,0 +1,2 @@
+Model,Case,Group,Seed,Layers,LR,Steps,Best_step,Validation_MSE,Train_seconds,Parameters,Train_device,Training_scenarios,Hidden
+TransformerConv,SE_05,supptune,42,4,0.001,4000,4000,3.2078150302952165e-06,64.8989554719999,72644,cuda,1168,64
